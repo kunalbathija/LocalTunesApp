@@ -33,22 +33,30 @@ function dateAgo(offset: number) {
   return localDay(day);
 }
 
-const Song = memo(function Song({ c, song, featured = false, caption }: {
-  c: Palette; song: ListeningTrack; featured?: boolean; caption: string;
+const Song = memo(function Song({ c, song, featured = false, caption, available, onPlay }: {
+  c: Palette; song: ListeningTrack; featured?: boolean; caption: string; available: boolean;
+  onPlay: (uri: string) => void;
 }) {
   const metadata = useTrackMetadata(song.uri);
   const title = (metadata?.title ?? song.name).replace(/\s+/g, ' ').trim();
-  return <View style={local.song}>
+  return <Pressable accessibilityRole={available ? 'button' : undefined}
+    accessibilityLabel={available ? `Play ${title}. ${caption}` : undefined}
+    disabled={!available} onPress={() => onPlay(song.uri)}
+    style={({ pressed }) => [local.song, pressed && { opacity: 0.72 }]}>
     <ArtworkThumbnail c={c} uri={metadata?.artworkUri} size={featured ? 60 : 42} />
     <View style={local.songText}>
       <Text numberOfLines={featured ? 2 : 1} style={[featured ? local.featuredTitle : local.songTitle, { color: c.ink }]}>{title}</Text>
-      <Text style={[local.caption, { color: c.muted }]}>{caption}</Text>
+      <Text style={[local.caption, { color: c.muted }]}>{available ? caption : caption + ' · Unavailable'}</Text>
     </View>
-  </View>;
+    {available && <View style={[local.playIcon, { backgroundColor: c.soft }]}>
+      <Icon name="play" color={c.accent} size={16} />
+    </View>}
+  </Pressable>;
 });
 
-export function ListeningStatsScreen({ c, displayName, onBack, reduced }: {
-  c: Palette; displayName: string; onBack: () => void; reduced: boolean;
+export const ListeningStatsScreen = memo(function ListeningStatsScreen({ c, displayName, onBack, onPlay, reduced, sources, active }: {
+  c: Palette; displayName: string; onBack: () => void; onPlay: (uri: string) => void; reduced: boolean;
+  sources: { has: (uri: string) => boolean }; active: boolean;
 }) {
   const [range, setRange] = useState<Range>(7);
   const [sort, setSort] = useState<Sort>('seconds');
@@ -56,31 +64,32 @@ export function ListeningStatsScreen({ c, displayName, onBack, reduced }: {
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
-    let active = true;
+    if (!active) return;
+    let subscribed = true;
     let loaded = false;
     let timer: ReturnType<typeof setTimeout>;
     async function refresh() {
       const start = loaded ? dateAgo(1) : undefined;
       try {
         const days = await loadListening(start);
-        if (active) {
+        if (subscribed) {
           setHistory(previous => start && previous
             ? [...previous.filter(day => day.date < start), ...days] : days);
           loaded = true;
           setFailed(false);
         }
       } catch {
-        if (active) setFailed(true);
+        if (subscribed) setFailed(true);
       } finally {
-        if (active) timer = setTimeout(refresh, 5000);
+        if (subscribed) timer = setTimeout(refresh, 5000);
       }
     }
     void refresh();
     return () => {
-      active = false;
+      subscribed = false;
       clearTimeout(timer);
     };
-  }, []);
+  }, [active]);
 
   const start = range === 'all' ? undefined : dateAgo(range - 1);
   const { summary, byTime, byPlays } = useMemo(() => {
@@ -134,11 +143,11 @@ export function ListeningStatsScreen({ c, displayName, onBack, reduced }: {
           <Text accessibilityRole="header" style={[local.heading, { color: c.ink }]}>
             {displayName ? `${displayName}’s top song` : 'Your top song'}
           </Text>
-          <Song c={c} song={topSong} featured caption={isSameSong && mostPlayed
+          <Song c={c} song={topSong} featured available={sources.has(topSong.uri)} onPlay={onPlay} caption={isSameSong && mostPlayed
             ? `${duration(topSong.seconds)} listened · ${playCount(mostPlayed.plays)}` : `${duration(topSong.seconds)} listened`} />
           {mostPlayed && !isSameSong && <View style={[local.secondarySong, { borderColor: c.line }]}>
             <Text style={[local.caption, { color: c.muted }]}>Most played</Text>
-            <Song c={c} song={mostPlayed} caption={playCount(mostPlayed.plays)} />
+            <Song c={c} song={mostPlayed} available={sources.has(mostPlayed.uri)} onPlay={onPlay} caption={playCount(mostPlayed.plays)} />
           </View>}
         </View>
         <View style={[local.card, card]}>
@@ -171,9 +180,9 @@ export function ListeningStatsScreen({ c, displayName, onBack, reduced }: {
     renderItem={({ item, index }) => <View style={[local.songRow, card,
       index === 0 && local.firstRow, index === rows.length - 1 && local.lastRow]}>
       <Text style={[local.rank, { color: c.muted }]}>{index + 1}</Text>
-      <Song c={c} song={item} caption={`${duration(item.seconds)} · ${playCount(item.plays)}`} />
+      <Song c={c} song={item} available={sources.has(item.uri)} onPlay={onPlay} caption={`${duration(item.seconds)} · ${playCount(item.plays)}`} />
     </View>} />;
-}
+});
 
 const local = StyleSheet.create({
   screen: { flex: 1 },
@@ -193,8 +202,9 @@ const local = StyleSheet.create({
   card: { borderRadius: 22, borderWidth: StyleSheet.hairlineWidth, padding: 15, gap: 12 },
   empty: { alignItems: 'center', paddingVertical: 22 },
   secondarySong: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 11, gap: 7 },
-  song: { flexGrow: 1, flexShrink: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 11 },
+  song: { flexGrow: 1, flexShrink: 1, minWidth: 0, minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 11 },
   songText: { flex: 1, minWidth: 0, gap: 2 },
+  playIcon: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
   songTitle: { fontSize: 15, fontWeight: '600' },
   featuredTitle: { fontSize: 18, fontWeight: '700' },
   chartTitle: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 6 },

@@ -6,8 +6,8 @@ import { Record } from './Record';
 
 const dotStep = I18nManager.isRTL ? -16 : 16;
 
-export function NowPlayingArtwork({ c, artworkUri, playing, reduced }: {
-  c: Palette; artworkUri?: string; playing: boolean; reduced: boolean;
+export function NowPlayingArtwork({ c, artworkUri, playing, reduced, maxWidth }: {
+  c: Palette; artworkUri?: string; playing: boolean; reduced: boolean; maxWidth: number;
 }) {
   const pager = useRef<ComponentRef<typeof Animated.ScrollView>>(null);
   const scrollX = useRef(new Animated.Value(0)).current;
@@ -39,7 +39,7 @@ export function NowPlayingArtwork({ c, artworkUri, playing, reduced }: {
   }
 
   return <View style={local.group}>
-    <View style={local.frame}
+    <View style={[local.frame, { maxWidth }]}
       onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
       accessible={canPage}
       accessibilityRole={canPage ? 'adjustable' : undefined}
@@ -78,7 +78,7 @@ export function NowPlayingArtwork({ c, artworkUri, playing, reduced }: {
 const local = StyleSheet.create({
   group: { alignItems: 'center', gap: 4 },
   frame: {
-    width: '100%', maxWidth: 350, aspectRatio: 1, alignItems: 'center', justifyContent: 'center',
+    width: '100%', aspectRatio: 1, alignItems: 'center', justifyContent: 'center',
   },
   page: { height: '100%', alignItems: 'center', justifyContent: 'center' },
   indicators: { height: 16, justifyContent: 'center' },

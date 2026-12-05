@@ -34,7 +34,7 @@ export function PlaylistScreen({ c, currentList, track, playing, favorites, favo
     setReorderIndex(index);
   }
   return <View style={[styles.flex, styles.content]}>
-    <View style={styles.actions}>{renderButton(c, '‹ Home', onBack)}</View>
+    <View style={styles.actions}>{renderButton(c, '‹ Back', onBack)}</View>
     <View style={local.header}>
       {renderHeading(c, currentList.name)}
       <Text style={[styles.detail, { color: c.muted }]}>

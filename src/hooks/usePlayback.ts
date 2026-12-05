@@ -1,6 +1,6 @@
 import { isRunningInExpoGo } from 'expo';
 import { setAudioModeAsync, useAudioPlaylist, useAudioPlaylistStatus } from 'expo-audio';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { flushListening, recordListening } from '../services/listeningStats';
 import { ListeningCursor, measureListening } from '../utils/listeningStats';
@@ -68,7 +68,7 @@ export function usePlayback(savePosition: (position: Bookmark) => void) {
     };
   }, [player]);
 
-  async function start(list: Playlist, index: number, seconds = 0) {
+  const start = useCallback(async (list: Playlist, index: number, seconds = 0) => {
     const chosen = list.tracks[index];
     if (!chosen) return;
     const request = ++generation.current;
@@ -107,7 +107,7 @@ export function usePlayback(savePosition: (position: Bookmark) => void) {
     } finally {
       if (request === generation.current) pending.current = false;
     }
-  }
+  }, [player]);
 
   useEffect(() => {
     player.loop = repeat === 'one' ? 'single' : repeat;

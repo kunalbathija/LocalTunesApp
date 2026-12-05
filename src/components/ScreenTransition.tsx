@@ -1,36 +1,68 @@
-import { PropsWithChildren, useLayoutEffect, useRef, useState } from 'react';
-import { Animated, Easing, StyleSheet } from 'react-native';
+import { ReactNode, useLayoutEffect, useMemo, useState } from 'react';
+import { Animated, Easing, I18nManager, StyleSheet, View, useWindowDimensions } from 'react-native';
 
-type TransitionProps = PropsWithChildren<{
-  reduced: boolean; distance?: number; visible?: boolean; overlay?: boolean; backgroundColor?: string;
-}>;
+export function ScreenTransition<Page extends { key: string }>({ pages, animated, reduced, backgroundColor, renderPage }: {
+  pages: Page[]; animated: boolean; reduced: boolean; backgroundColor: string;
+  renderPage: (page: Page, active: boolean, settled: boolean) => ReactNode;
+}) {
+  const { width } = useWindowDimensions();
+  const distance = I18nManager.isRTL ? -width : width;
+  const [previous, setPrevious] = useState(pages);
+  const [transition, setTransition] = useState<{ from: Page; moving: Page; back: boolean; progress: Animated.Value }>();
+  const progress = transition?.progress;
+  const translateX = useMemo(() => progress?.interpolate({ inputRange: [0, 1], outputRange: [0, distance] }), [distance, progress]);
+  const current = pages[pages.length - 1];
 
-export function ScreenTransition({ children, reduced, distance = 7, visible = true, overlay = false, backgroundColor }: TransitionProps) {
-  const progress = useRef(new Animated.Value(visible && reduced ? 1 : 0)).current;
-  const [present, setPresent] = useState(visible);
+  if (pages !== previous) {
+    const from = previous[previous.length - 1];
+    setPrevious(pages);
+    if (animated && !reduced && from.key !== current.key) {
+      const back = previous.some(page => page.key === current.key);
+      const moving = back ? from : current;
+      // Back can reverse the same slide before the incoming page settles.
+      setTransition({ from, moving, back, progress: transition?.moving.key === moving.key
+        ? transition.progress : new Animated.Value(back ? 0 : 1) });
+    } else {
+      setTransition(undefined);
+    }
+  }
 
   useLayoutEffect(() => {
-    if (visible) setPresent(true);
-    if (reduced) {
-      progress.setValue(visible ? 1 : 0);
-      if (!visible) setPresent(false);
+    if (!transition || reduced) {
+      if (transition) setTransition(undefined);
       return;
     }
+    const { back, progress } = transition;
     const animation = Animated.timing(progress, {
-      toValue: visible ? 1 : 0, duration: visible ? 220 : 190,
+      toValue: back ? 1 : 0, duration: back ? 245 : 285,
       easing: Easing.out(Easing.cubic), useNativeDriver: true, isInteraction: false,
     });
     animation.start(({ finished }) => {
-      if (finished && !visible) setPresent(false);
+      if (finished) setTransition(undefined);
     });
     return () => animation.stop();
-  }, [progress, reduced, visible]);
+  }, [reduced, transition]);
 
-  if (!visible && (reduced || !present)) return null;
-  const opacity = reduced ? 1 : overlay ? progress : progress.interpolate({ inputRange: [0, 1], outputRange: [0.82, 1] });
-  return <Animated.View pointerEvents={visible ? 'auto' : 'none'} accessibilityElementsHidden={!visible}
-    importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'} accessibilityViewIsModal={overlay && visible}
-    style={[overlay ? StyleSheet.absoluteFill : { flex: 1 }, { backgroundColor, opacity, transform: [
-      { translateY: reduced ? 0 : progress.interpolate({ inputRange: [0, 1], outputRange: [distance, 0] }) },
-    ] }]}>{children}</Animated.View>;
+  const outgoing = transition?.from;
+  const layers = [...pages];
+  if (transition && outgoing && !layers.some(page => page.key === outgoing.key)) {
+    layers.splice(transition.back ? layers.length : layers.length - 1, 0, outgoing);
+  }
+  return <View style={local.viewport}>
+    {layers.map(page => {
+      const active = page.key === current.key;
+      const visible = active || page.key === outgoing?.key;
+      return <Animated.View key={page.key} pointerEvents={active ? 'auto' : 'none'}
+        accessibilityElementsHidden={!active} importantForAccessibility={active ? 'auto' : 'no-hide-descendants'}
+        style={[StyleSheet.absoluteFill, { backgroundColor }, !visible && local.hidden,
+          page.key === transition?.moving.key && translateX && { transform: [{ translateX }] }]}>
+        {renderPage(page, active, active && !transition)}
+      </Animated.View>;
+    })}
+  </View>;
 }
+
+const local = StyleSheet.create({
+  viewport: { flex: 1, overflow: 'hidden' },
+  hidden: { opacity: 0 },
+});

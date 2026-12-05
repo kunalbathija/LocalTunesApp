@@ -1,4 +1,4 @@
-import { memo, useCallback, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Alert, FlatList, Keyboard, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { renderButton, renderHeading } from '../components/controls';
 import { Icon } from '../components/Icon';
@@ -23,8 +23,8 @@ const SelectedTrack = memo(function SelectedTrack({ c, track, onRemove, disabled
   </View>;
 });
 
-export const PlaylistEditorScreen = memo(function PlaylistEditorScreen({ c, existing, saving, onCancel, onSave, reduced }: {
-  c: Palette; existing?: Playlist; saving: boolean; reduced: boolean;
+export const PlaylistEditorScreen = memo(function PlaylistEditorScreen({ c, existing, saving, onCancel, onSave, reduced, ready }: {
+  c: Palette; existing?: Playlist; saving: boolean; reduced: boolean; ready: boolean;
   onCancel: () => void; onSave: (name: string, tracks: Track[]) => void;
 }) {
   const [name, setName] = useState(existing?.name ?? '');
@@ -32,8 +32,13 @@ export const PlaylistEditorScreen = memo(function PlaylistEditorScreen({ c, exis
   const [picking, setPicking] = useState(false);
   const [reordering, setReordering] = useState(false);
   const pickerInProgress = useRef(false);
+  const nameInput = useRef<ComponentRef<typeof TextInput>>(null);
   const title = name.trim();
   const busy = picking || saving;
+
+  useEffect(() => {
+    if (ready && !existing) nameInput.current?.focus();
+  }, [existing, ready]);
 
   async function addSongs() {
     if (!title || saving || pickerInProgress.current) return;
@@ -66,8 +71,8 @@ export const PlaylistEditorScreen = memo(function PlaylistEditorScreen({ c, exis
         {renderHeading(c, existing ? 'Edit playlist' : 'New playlist')}
         <View style={local.nameField}>
           <Text style={[styles.detail, { color: c.ink, fontWeight: '700' }]}>Playlist name</Text>
-          <TextInput accessibilityLabel="Playlist name" placeholder="e.g. Morning favourites" placeholderTextColor={c.muted}
-            value={name} onChangeText={setName} maxLength={80} editable={!busy} autoFocus={!existing}
+          <TextInput ref={nameInput} accessibilityLabel="Playlist name" placeholder="e.g. Morning favourites" placeholderTextColor={c.muted}
+            value={name} onChangeText={setName} maxLength={80} editable={!busy}
             returnKeyType="done" style={[styles.input, { borderColor: c.line, color: c.ink, backgroundColor: c.surface }]} />
         </View>
         <View style={[styles.hero, local.picker, { backgroundColor: c.soft }]}>
