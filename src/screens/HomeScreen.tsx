@@ -7,10 +7,10 @@ import { Palette } from '../theme/theme';
 import { Playlist, Track } from '../types/music';
 import { time } from '../utils/time';
 
-export function HomeScreen({ c, savedList, savedTrack, bookmark, playlists, favoriteList, onSettings,
-  onContinue, onOpen, onCreate }: {
-  c: Palette; savedList?: Playlist; savedTrack?: Track; bookmark: Bookmark | null;
-  playlists: Playlist[]; favoriteList: Playlist; onSettings: () => void;
+export function HomeScreen({ c, displayName, savedList, savedTrack, bookmark, playlists, favoriteList, onSettings,
+  onContinue, onOpen, onCreate, onStats }: {
+  c: Palette; displayName: string; savedList?: Playlist; savedTrack?: Track; bookmark: Bookmark | null;
+  playlists: Playlist[]; favoriteList: Playlist; onSettings: () => void; onStats: () => void;
   onContinue: () => void; onOpen: (list: Playlist) => void; onCreate: () => void;
 }) {
   function libraryRow(list: Playlist, icon: 'playlist' | 'heart-filled') {
@@ -27,7 +27,14 @@ export function HomeScreen({ c, savedList, savedTrack, bookmark, playlists, favo
   }
 
   return <ScrollView contentContainerStyle={styles.content}>
-    <View style={styles.spread}>{renderHeading(c, 'Local Tunes')}{renderButton(c, 'Settings', onSettings)}</View>
+    <View style={styles.spread}>
+      {renderHeading(c, 'Local Tunes', displayName ? `Welcome, ${displayName}` : undefined)}
+      {renderButton(c, 'Settings', onSettings)}
+    </View>
+    <View style={styles.actions}>
+      {renderButton(c, 'Listening Stats', onStats)}
+      {!displayName && renderButton(c, 'Add your name', onSettings)}
+    </View>
     {savedList && savedTrack && <View style={[styles.hero, { backgroundColor: c.soft }]}>
       <Text style={[styles.detail, { color: c.accent }]}>Continue listening</Text>
       <Text numberOfLines={2} style={[styles.heroTitle, { color: c.ink }]}>{savedTrack.name}</Text>

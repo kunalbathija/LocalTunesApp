@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, BackHandler, Keyboard, StyleSheet, useColorScheme, View } from 'react-native';
+import { ActivityIndicator, Alert, BackHandler, Keyboard, useColorScheme, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { loadPlaylists, savePlaylists, readLocal, writeLocal } from './src/services/storage';
 import { Playlist, Track } from './src/types/music';
@@ -10,14 +10,16 @@ import { styles } from './src/theme/styles';
 import { MiniPlayer } from './src/components/MiniPlayer';
 import { ScreenTransition } from './src/components/ScreenTransition';
 import { HomeScreen } from './src/screens/HomeScreen';
+import { ListeningStatsScreen } from './src/screens/ListeningStatsScreen';
 import { PlaylistScreen } from './src/screens/PlaylistScreen';
 import { PlaylistEditorScreen } from './src/screens/PlaylistEditorScreen';
 import { NowPlayingScreen } from './src/screens/NowPlayingScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
 
-type Screen = 'home' | 'playlist' | 'player' | 'settings' | 'playlistEditor';
+type Screen = 'home' | 'playlist' | 'player' | 'settings' | 'playlistEditor' | 'stats';
 const preferencesKey = '@bhajan-player/preferences/v1';
 const bookmarkKey = '@bhajan-player/bookmark/v1';
+const displayNameKey = '@local-tunes/display-name/v1';
 const favoritesId = 'favorites';
 
 export default function App() {
@@ -31,6 +33,7 @@ export default function App() {
   const [id, setId] = useState('');
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [favorites, setFavorites] = useState<string[]>([]);
+  const [displayName, setDisplayName] = useState('');
   const [bookmark, setBookmark] = useState<Bookmark | null>(null);
   const [loading, setLoading] = useState(true);
   const [customDraft, setCustomDraft] = useState<Playlist>();
@@ -49,11 +52,13 @@ export default function App() {
       loadPlaylists(),
       readLocal<{ theme: Theme; favorites: string[] }>(preferencesKey, { theme: 'Light', favorites: [] }),
       readLocal<Bookmark | null>(bookmarkKey, null),
-    ]).then(([folders, preferences, saved]) => {
+      readLocal<string>(displayNameKey, '').catch(() => ''),
+    ]).then(([folders, preferences, saved, name]) => {
       setPlaylists(folders);
       setTheme(preferences.theme);
       setFavorites(preferences.favorites);
       setBookmark(saved);
+      setDisplayName(typeof name === 'string' ? name : '');
     }).catch(() => Alert.alert('Saved library unavailable', 'Close and reopen the app to try again.'))
       .finally(() => setLoading(false));
   }, []);
@@ -63,6 +68,17 @@ export default function App() {
     setFavorites(nextFavorites);
     void writeLocal(preferencesKey, { theme: nextTheme, favorites: nextFavorites })
       .catch(() => Alert.alert('Could not save settings'));
+  }
+
+  async function saveDisplayName(name: string) {
+    try {
+      await writeLocal(displayNameKey, name);
+      setDisplayName(name);
+      return true;
+    } catch {
+      Alert.alert('Could not save your name', 'Try again in Settings.');
+      return false;
+    }
   }
 
   function favorite(track: Track) {
@@ -166,38 +182,39 @@ export default function App() {
 
   const baseScreen = screen === 'player' ? beforePlayer : screen;
   const showPlayer = screen === 'player' && !!track;
+  const showMiniPlayer = baseScreen !== 'playlistEditor' && !!track;
   return <View style={[styles.safe, { backgroundColor: c.bg }]}>
     <StatusBar style={isDark ? 'light' : 'dark'} />
     {loading ? <ActivityIndicator style={styles.flex} color={c.accent} size="large" /> : <>
       <View style={styles.flex}>
-        <View style={styles.flex} pointerEvents={showPlayer ? 'none' : 'auto'}
+        <View style={styles.flex} pointerEvents={showPlayer ? 'none' : 'auto'} accessibilityElementsHidden={showPlayer}
           importantForAccessibility={showPlayer ? 'no-hide-descendants' : 'auto'}>
           <ScreenTransition key={baseScreen} reduced={reduced}>
-            {baseScreen === 'home' && <HomeScreen c={c} savedList={savedList} savedTrack={savedTrack}
-              bookmark={bookmark} playlists={playlists} favoriteList={favoriteList} onSettings={() => setScreen('settings')}
+            {baseScreen === 'home' && <HomeScreen c={c} displayName={displayName} savedList={savedList} savedTrack={savedTrack}
+              bookmark={bookmark} playlists={playlists} favoriteList={favoriteList} onSettings={() => setScreen('settings')} onStats={() => setScreen('stats')}
               onContinue={continueListening} onOpen={openList} onCreate={() => openEditor()} />}
-            {baseScreen === 'playlist' && currentList && <PlaylistScreen c={c} currentList={currentList}
+            {baseScreen === 'playlist' && currentList && <PlaylistScreen c={c} reduced={reduced} currentList={currentList}
               track={track} playing={status.playing} favorites={favorites} favorite={favorite}
               play={play} onBack={() => setScreen('home')}
               onEdit={currentList.id !== favoritesId ? () => openEditor(currentList) : undefined}
               onReorder={currentList.id !== favoritesId ? ordered =>
                 replaceLists(playlists.map(list => list.id === currentList.id ? { ...list, tracks: ordered } : list)) : undefined} />}
-            {baseScreen === 'playlistEditor' && <PlaylistEditorScreen c={c} existing={customDraft}
+            {baseScreen === 'playlistEditor' && <PlaylistEditorScreen c={c} reduced={reduced} existing={customDraft}
               saving={saving} onCancel={() => setScreen(editorBack)} onSave={(title, tracks) => void saveCustomPlaylist(title, tracks)} />}
-            {baseScreen === 'settings' && <SettingsScreen c={c} theme={theme} playlists={playlists} busy={saving}
+            {baseScreen === 'stats' && <ListeningStatsScreen c={c} reduced={reduced} displayName={displayName} onBack={() => setScreen('home')} />}
+            {baseScreen === 'settings' && <SettingsScreen c={c} reduced={reduced} theme={theme} displayName={displayName} onSaveName={saveDisplayName}
+              playlists={playlists} busy={saving}
               remove={remove} onBack={() => setScreen('home')} onEdit={openEditor}
               onTheme={value => updatePreferences(value, favorites)} />}
           </ScreenTransition>
+          {showMiniPlayer && track && <MiniPlayer c={c} track={track} playback={playback}
+            openPlayer={openPlayer} reduced={reduced || showPlayer} />}
         </View>
-        {showPlayer && track && <View style={[StyleSheet.absoluteFill, { backgroundColor: c.bg }]} accessibilityViewIsModal>
-          <ScreenTransition reduced={reduced} distance={18}>
-            <NowPlayingScreen c={c} track={track} playback={playback} favorites={favorites}
-              favorite={favorite} onBack={() => setScreen(beforePlayer)} reduced={reduced} />
-          </ScreenTransition>
-        </View>}
+        <ScreenTransition reduced={reduced} distance={18} visible={showPlayer} overlay backgroundColor={c.bg}>
+          {track && <NowPlayingScreen c={c} track={track} playback={playback} favorites={favorites}
+            favorite={favorite} onBack={() => setScreen(beforePlayer)} reduced={reduced} />}
+        </ScreenTransition>
       </View>
-      {screen !== 'player' && screen !== 'playlistEditor' && track && <MiniPlayer c={c} track={track} playback={playback}
-        openPlayer={openPlayer} reduced={reduced} />}
     </>}
   </View>;
 }

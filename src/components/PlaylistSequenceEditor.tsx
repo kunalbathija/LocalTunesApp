@@ -5,6 +5,7 @@ import { renderButton, renderHeading } from './controls';
 import { styles } from '../theme/styles';
 import { Palette } from '../theme/theme';
 import { Track } from '../types/music';
+import { animateLayout } from '../utils/animateLayout';
 import { moveTrack } from '../utils/playlistOrder';
 
 const ROW_HEIGHT = 68;
@@ -14,8 +15,9 @@ const clamp = (value: number, min: number, max: number) => Math.max(min, Math.mi
 
 type Gesture = { from: number; startY: number; y: number; grab: number; to: number; dragging: boolean };
 
-export function PlaylistSequenceEditor({ c, tracks, initialIndex = 0, onCancel, onApply }: {
+export function PlaylistSequenceEditor({ c, tracks, initialIndex = 0, onCancel, onApply, reduced }: {
   c: Palette; tracks: Track[]; initialIndex?: number; onCancel: () => void; onApply: (ordered: Track[]) => void | Promise<void>;
+  reduced: boolean;
 }) {
   const [ordered, setOrdered] = useState(tracks);
   const [selected, setSelected] = useState(initialIndex);
@@ -39,11 +41,12 @@ export function PlaylistSequenceEditor({ c, tracks, initialIndex = 0, onCancel, 
 
   function move(from: number, to: number) {
     if (saveInProgress.current || from === to || to < 0 || to >= ordered.length) return;
+    animateLayout(reduced);
     setOrdered(moveTrack(ordered, from, to));
     setSelected(to);
     const top = to * ROW_HEIGHT;
     if (top < offset.current || top + ROW_HEIGHT > offset.current + height.current) {
-      list.current?.scrollToIndex({ index: to, viewPosition: 0.5, animated: true });
+      list.current?.scrollToIndex({ index: to, viewPosition: 0.5, animated: !reduced });
     }
   }
 
@@ -123,7 +126,7 @@ export function PlaylistSequenceEditor({ c, tracks, initialIndex = 0, onCancel, 
     }
   }
 
-  return <Modal visible animationType="fade" onRequestClose={() => { if (!applying) onCancel(); }}>
+  return <Modal visible animationType={reduced ? 'none' : 'fade'} onRequestClose={() => { if (!applying) onCancel(); }}>
     <View style={[styles.safe, styles.content, { backgroundColor: c.bg }]}>
       <View style={styles.actions}>
         {renderButton(c, 'Cancel', onCancel, false, applying)}

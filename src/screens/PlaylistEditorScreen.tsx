@@ -7,6 +7,7 @@ import { pickAudioFiles } from '../services/files';
 import { styles } from '../theme/styles';
 import { Palette } from '../theme/theme';
 import { Playlist, Track } from '../types/music';
+import { animateLayout } from '../utils/animateLayout';
 
 const SelectedTrack = memo(function SelectedTrack({ c, track, onRemove, disabled }: {
   c: Palette; track: Track; onRemove: (id: string) => void; disabled: boolean;
@@ -22,8 +23,8 @@ const SelectedTrack = memo(function SelectedTrack({ c, track, onRemove, disabled
   </View>;
 });
 
-export const PlaylistEditorScreen = memo(function PlaylistEditorScreen({ c, existing, saving, onCancel, onSave }: {
-  c: Palette; existing?: Playlist; saving: boolean;
+export const PlaylistEditorScreen = memo(function PlaylistEditorScreen({ c, existing, saving, onCancel, onSave, reduced }: {
+  c: Palette; existing?: Playlist; saving: boolean; reduced: boolean;
   onCancel: () => void; onSave: (name: string, tracks: Track[]) => void;
 }) {
   const [name, setName] = useState(existing?.name ?? '');
@@ -41,7 +42,10 @@ export const PlaylistEditorScreen = memo(function PlaylistEditorScreen({ c, exis
     Keyboard.dismiss();
     try {
       const picked = await pickAudioFiles();
-      if (picked.length) setTracks(previous => [...new Map([...previous, ...picked].map(track => [track.id, track])).values()]);
+      if (picked.length) {
+        animateLayout(reduced);
+        setTracks(previous => [...new Map([...previous, ...picked].map(track => [track.id, track])).values()]);
+      }
     } catch {
       Alert.alert('Could not add songs', 'Open Files again and select audio files stored on this phone.');
     } finally {
@@ -50,7 +54,10 @@ export const PlaylistEditorScreen = memo(function PlaylistEditorScreen({ c, exis
     }
   }
 
-  const removeTrack = useCallback((id: string) => setTracks(previous => previous.filter(track => track.id !== id)), []);
+  const removeTrack = useCallback((id: string) => {
+    animateLayout(reduced);
+    setTracks(previous => previous.filter(track => track.id !== id));
+  }, [reduced]);
 
   return <View style={[styles.flex, styles.content]}>
     <FlatList data={tracks} style={styles.flex} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
@@ -85,7 +92,7 @@ export const PlaylistEditorScreen = memo(function PlaylistEditorScreen({ c, exis
       {renderButton(c, saving ? 'Saving…' : 'Save playlist', () => onSave(title, tracks),
         true, busy || !title || (!existing && tracks.length === 0))}
     </View>
-    {reordering && <PlaylistSequenceEditor c={c} tracks={tracks}
+    {reordering && <PlaylistSequenceEditor c={c} reduced={reduced} tracks={tracks}
       onCancel={() => setReordering(false)} onApply={ordered => { setTracks(ordered); setReordering(false); }} />}
   </View>;
 });

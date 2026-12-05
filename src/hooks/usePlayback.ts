@@ -1,14 +1,25 @@
 import { isRunningInExpoGo } from 'expo';
 import { setAudioModeAsync, useAudioPlaylist, useAudioPlaylistStatus } from 'expo-audio';
 import { useEffect, useRef, useState } from 'react';
+import { AppState } from 'react-native';
+import { flushListening, recordListening } from '../services/listeningStats';
+import { ListeningCursor, measureListening } from '../utils/listeningStats';
 import { Playlist, Track } from '../types/music';
+import { getCachedTrackMetadata, loadTrackMetadata, TrackMetadata } from '../services/trackMetadata';
+import { useTrackMetadata } from './useTrackMetadata';
 
 export type Bookmark = { playlistId: string; trackId: string; seconds: number };
 const supportsMediaControls = !isRunningInExpoGo();
 const playbackError = 'This track could not be played. Try another track or reconnect its folder.';
 
-function metadata(list: Playlist, track: Track) {
-  return { title: track.name, artist: list.name, albumTitle: 'Local Tunes' };
+function metadata(list: Playlist, track: Track, tags?: TrackMetadata) {
+  const singleLine = (value: string) => value.replace(/\s+/g, ' ').trim();
+  return {
+    title: singleLine(tags?.title ?? track.name),
+    artist: singleLine(tags?.artist ?? list.name),
+    albumTitle: singleLine(tags?.album ?? 'Local Tunes'),
+    artworkUrl: tags?.artworkUri,
+  };
 }
 
 export function usePlayback(savePosition: (position: Bookmark) => void) {
@@ -21,15 +32,48 @@ export function usePlayback(savePosition: (position: Bookmark) => void) {
   const configured = useRef<Promise<void> | undefined>(undefined);
   const generation = useRef(0);
   const pending = useRef(false);
+  const statsTracks = useRef<Track[]>([]);
+  const statsCursor = useRef<ListeningCursor | undefined>(undefined);
+  const statsSeek = useRef(0);
   const lastSaved = useRef('');
   const track = opening ?? playlist?.tracks[status.currentIndex];
+  const trackMetadata = useTrackMetadata(track?.uri);
+  const nextTrack = playlist?.tracks[status.currentIndex + 1] ?? (repeat === 'all' ? playlist?.tracks[0] : undefined);
   const selection = playlist ? { playlist, index: status.currentIndex } : undefined;
+
+  useEffect(() => {
+    function flush() {
+      void flushListening().catch(error => console.warn('Could not save listening stats', error));
+    }
+    const updates = player.addListener('playlistStatusUpdate', sample => {
+      if (pending.current || statsSeek.current || !sample.isLoaded && !sample.didJustFinish) return;
+      const item = statsTracks.current[sample.currentIndex];
+      if (!item) return;
+      const at = Date.now();
+      const wasPlaying = statsCursor.current?.sample.playing;
+      const result = measureListening(statsCursor.current, {
+        uri: item.uri, index: sample.currentIndex, position: sample.currentTime, duration: sample.duration,
+        playing: sample.playing, looping: sample.loop === 'single' || (sample.loop === 'all' && statsTracks.current.length === 1),
+        rate: sample.playbackRate, time: at,
+      });
+      statsCursor.current = result.cursor;
+      recordListening({ uri: item.uri, name: item.name, seconds: result.seconds, plays: result.plays }, at);
+      if (wasPlaying && !sample.playing) flush();
+    });
+    const lifecycle = AppState.addEventListener('change', state => { if (state !== 'active') flush(); });
+    return () => {
+      updates.remove();
+      lifecycle.remove();
+      flush();
+    };
+  }, [player]);
 
   async function start(list: Playlist, index: number, seconds = 0) {
     const chosen = list.tracks[index];
     if (!chosen) return;
     const request = ++generation.current;
     pending.current = true;
+    statsCursor.current = undefined;
     setError('');
     setOpening(chosen);
     setPlaylist(list);
@@ -49,7 +93,13 @@ export function usePlayback(savePosition: (position: Bookmark) => void) {
       player.skipTo(index);
       if (seconds > 0) await player.seekTo(seconds);
       if (request !== generation.current) return;
-      if (supportsMediaControls) player.setActiveForLockScreen(true, metadata(list, chosen));
+      if (supportsMediaControls) {
+        player.setActiveForLockScreen(true, metadata(list, chosen, getCachedTrackMetadata(chosen.uri)), {
+          showPreviousTrack: true,
+          showNextTrack: true,
+        });
+      }
+      statsTracks.current = list.tracks;
       player.play();
       setOpening(undefined);
     } catch {
@@ -64,8 +114,14 @@ export function usePlayback(savePosition: (position: Bookmark) => void) {
   }, [player, repeat]);
 
   useEffect(() => {
-    if (supportsMediaControls && playlist && track && !opening) player.updateLockScreenMetadata(metadata(playlist, track));
-  }, [player, playlist, track, opening]);
+    if (supportsMediaControls && playlist && track && !opening) player.updateLockScreenMetadata(metadata(playlist, track, trackMetadata));
+  }, [player, playlist, track, opening, trackMetadata]);
+
+  useEffect(() => {
+    if (supportsMediaControls && status.playing && !opening && repeat !== 'one' && nextTrack && nextTrack.uri !== track?.uri) {
+      void loadTrackMetadata(nextTrack.uri);
+    }
+  }, [nextTrack, opening, repeat, status.playing, track?.uri]);
 
   useEffect(() => {
     if (pending.current) return;
@@ -99,6 +155,7 @@ export function usePlayback(savePosition: (position: Bookmark) => void) {
     if (index < 0 || index >= count) return;
     if (error || status.didJustFinish) void start(playlist, index);
     else {
+      statsCursor.current = undefined;
       player.skipTo(index);
       player.play();
     }
@@ -106,6 +163,8 @@ export function usePlayback(savePosition: (position: Bookmark) => void) {
 
   function clear() {
     generation.current++;
+    statsTracks.current = [];
+    statsCursor.current = undefined;
     pending.current = false;
     player.clear();
     if (supportsMediaControls) player.clearLockScreenControls();
@@ -116,12 +175,17 @@ export function usePlayback(savePosition: (position: Bookmark) => void) {
 
   async function seek(seconds: number) {
     if (pending.current || !status.isLoaded) return;
+    statsSeek.current++;
+    const cursor = statsCursor.current;
+    if (cursor) cursor.sample = { ...cursor.sample, playing: false };
     try {
       await player.seekTo(Math.max(0, Math.min(seconds, status.duration)));
     } catch {
       setError('Could not seek in this track.');
+    } finally {
+      statsSeek.current--;
     }
   }
 
-  return { selection, track, status, repeat, setRepeat, error, start, toggle, skip, clear, seek };
+  return { selection, track, trackMetadata, status, repeat, setRepeat, error, start, toggle, skip, clear, seek };
 }

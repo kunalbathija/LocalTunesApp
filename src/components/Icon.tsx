@@ -22,12 +22,12 @@ export function Icon({ name, color, size = 22 }: { name: Glyph; color: string; s
   return <Image accessible={false} source={glyphs[name]} style={{ width: size, height: size, tintColor: color }} />;
 }
 
-export function IconButton({ name, label, onPress, c, primary = false, selected }: {
-  name: Glyph; label: string; onPress: () => void; c: Palette; primary?: boolean; selected?: boolean;
+export function IconButton({ name, label, onPress, c, primary = false, quiet = false, selected }: {
+  name: Glyph; label: string; onPress: () => void; c: Palette; primary?: boolean; quiet?: boolean; selected?: boolean;
 }) {
   return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected }}
     onPress={onPress} style={({ pressed }) => [styles.button, {
-      backgroundColor: primary ? c.accent : c.soft, opacity: pressed ? 0.76 : 1,
+      backgroundColor: primary ? c.accent : quiet ? 'transparent' : c.soft, opacity: pressed ? 0.76 : 1,
     }]}>
     <Icon name={name} color={primary ? c.onAccent : c.accent} />
   </Pressable>;

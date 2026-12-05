@@ -20,7 +20,6 @@ export const styles = StyleSheet.create({
   input: { borderWidth: 1, borderRadius: 15, paddingHorizontal: 15, minHeight: 52, fontSize: 17, alignSelf: 'stretch' },
   actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
   controls: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', gap: 14 },
-  art: { width: '100%', maxWidth: 400, minHeight: 256, alignSelf: 'center', borderRadius: 30, alignItems: 'center', justifyContent: 'center' },
   emptyMark: { fontSize: 36, fontWeight: '700' },
   playerHeading: { alignItems: 'center', gap: 4, paddingTop: 4 },
   playerTitle: { textAlign: 'center', fontSize: 28, fontWeight: '800', letterSpacing: -0.4 },

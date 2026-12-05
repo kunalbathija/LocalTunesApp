@@ -7,22 +7,29 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import { Track } from '../types/music';
 import { usePlayback } from '../hooks/usePlayback';
 import { Icon, IconButton } from '../components/Icon';
-import { Record } from '../components/Record';
+import { NowPlayingArtwork } from '../components/NowPlayingArtwork';
+import { MarqueeText } from '../components/MarqueeText';
 import { time } from '../utils/time';
 
 export function NowPlayingScreen({ c, track, playback, favorites, favorite, onBack, reduced }: { c: Palette; track: Track; playback: ReturnType<typeof usePlayback>; favorites: string[]; favorite: (track: Track) => void; onBack: () => void; reduced: boolean; }) {
   const button = renderButton.bind(null, c);
-  const { status } = playback;
+  const { status, trackMetadata } = playback;
+  const title = trackMetadata?.title ?? track.name;
+  const artist = trackMetadata?.artist;
+  const album = trackMetadata?.album;
+  const playlistName = playback.selection?.playlist.name;
   const [progressWidth, setProgressWidth] = useState(0);
   return <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.actions}>{button('< Back', () => onBack())}</View>
-        <View style={[styles.art, { backgroundColor: c.soft }]}>
-          <Record c={c} playing={status.playing} reduced={reduced} />
-        </View>
+        <NowPlayingArtwork key={track.uri} c={c} artworkUri={trackMetadata?.artworkUri}
+          playing={status.playing} reduced={reduced} />
         <View style={styles.playerHeading}>
           <Text style={[styles.detail, { color: c.accent }]}>{status.isBuffering ? 'Loading…' : status.playing ? 'Now playing' : 'Paused'}</Text>
-          <Text accessibilityRole="header" style={[styles.playerTitle, { color: c.ink }]}>{track.name}</Text>
-          <Text style={[styles.detail, { color: c.muted }]}>{playback.selection?.playlist.name}</Text>
+          <MarqueeText text={title} reduced={reduced} heading style={[styles.playerTitle, { color: c.ink }]} />
+          {!!artist && <MarqueeText text={artist} reduced={reduced} style={[styles.detail, { color: c.ink }]} />}
+          {!!album && <MarqueeText text={album} reduced={reduced} style={[styles.detail, { color: c.muted }]} />}
+          {!artist && !album && !!playlistName &&
+            <MarqueeText text={playlistName} reduced={reduced} style={[styles.detail, { color: c.muted }]} />}
         </View>
         <Pressable accessibilityRole="adjustable" accessibilityLabel="Track position"
           accessibilityActions={[{ name: 'increment', label: 'Forward 15 seconds' }, { name: 'decrement', label: 'Back 15 seconds' }]}
